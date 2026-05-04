@@ -1,0 +1,204 @@
+!pip install nvcc4jupyter
+%load_ext nvcc4jupyter
+
+
+%%cuda
+#include <iostream>
+#include <vector>
+#include <cuda_runtime.h>
+
+// CUDA Kernel for Vector Addition
+__global__ void addVectors(const float* A, const float* B, float* C, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n) C[i] = A[i] + B[i];
+}
+
+// Host code for memory allocation and launching kernel
+int main() {
+    int N = 1 << 20; // 1M elements
+    size_t size = N * sizeof(float);
+
+    // Host vectors
+    std::vector<float> h_A(N);
+    std::vector<float> h_B(N);
+    std::vector<float> h_C(N);
+
+    // Initialize host vectors
+    for (int i = 0; i < N; ++i) {
+        h_A[i] = static_cast<float>(i);
+        h_B[i] = static_cast<float>(i * 2);
+    }
+
+    // Print first few input elements
+    std::cout << "Input Vector A (first 5 elements): ";
+    for (int i = 0; i < 5; ++i) std::cout << h_A[i] << " ";
+    std::cout << std::endl;
+
+    std::cout << "Input Vector B (first 5 elements): ";
+    for (int i = 0; i < 5; ++i) std::cout << h_B[i] << " ";
+    std::cout << std::endl;
+
+    // Device pointers
+    float *d_A, *d_B, *d_C;
+
+    // Allocate device memory
+    cudaMalloc(&d_A, size);
+    cudaMalloc(&d_B, size);
+    cudaMalloc(&d_C, size);
+
+    // Copy host vectors to device
+    cudaMemcpy(d_A, h_A.data(), size, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_B, h_B.data(), size, cudaMemcpyHostToDevice);
+
+    // Define kernel launch parameters
+    int threadsPerBlock = 256;
+    int numBlocks = (N + threadsPerBlock - 1) / threadsPerBlock;
+
+    // Launch kernel
+    addVectors<<<numBlocks, threadsPerBlock>>>(d_A, d_B, d_C, N);
+
+    // Copy result from device to host
+    cudaMemcpy(h_C.data(), d_C, size, cudaMemcpyDeviceToHost);
+
+    // Verify result (optional)
+    for (int i = 0; i < N; ++i) {
+        if (h_C[i] != h_A[i] + h_B[i]) {
+            std::cerr << "Error at index " << i << ": Expected " << h_A[i] + h_B[i] << ", Got " << h_C[i] << std::endl;
+            return 1;
+        }
+    }
+    std::cout << "Vector addition successful!" << std::endl;
+
+    // Print first few output elements
+    std::cout << "Output Vector C (first 5 elements): ";
+    for (int i = 0; i < 5; ++i) std::cout << h_C[i] << " ";
+    std::cout << std::endl;
+
+    // Free device memory
+    cudaFree(d_A);
+    cudaFree(d_B);
+    cudaFree(d_C);
+
+    return 0;
+}
+
+
+
+
+
+2.
+
+
+
+%%cuda
+#include <iostream>
+#include <vector>
+#include <cuda_runtime.h>
+
+// CUDA Kernel for Matrix Multiplication
+__global__ void matrixMul(float* C, const float* A, const float* B, int WA, int HB, int WC) {
+    int row = blockIdx.y * blockDim.y + threadIdx.y;
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+
+    if (row < WA && col < WC) {
+        float sum = 0;
+        for (int i = 0; i < HB; ++i) {
+            sum += A[row * WA + i] * B[i * WC + col];
+        }
+        C[row * WC + col] = sum;
+    }
+}
+
+int main() {
+    int HA = 16; // Height of matrix A
+    int WA = 16; // Width of matrix A
+    int HB = WA; // Height of matrix B must be equal to width of A
+    int WB = 16; // Width of matrix B
+    int HC = HA; // Height of matrix C
+    int WC = WB; // Width of matrix C
+
+    size_t sizeA = HA * WA * sizeof(float);
+    size_t sizeB = HB * WB * sizeof(float);
+    size_t sizeC = HC * WC * sizeof(float);
+
+    // Host matrices
+    std::vector<float> h_A(HA * WA);
+    std::vector<float> h_B(HB * WB);
+    std::vector<float> h_C(HC * WC);
+    std::vector<float> h_C_ref(HC * WC); // For CPU reference calculation
+
+    // Initialize host matrices
+    for (int i = 0; i < HA * WA; ++i) h_A[i] = static_cast<float>(i + 1);
+    for (int i = 0; i < HB * WB; ++i) h_B[i] = static_cast<float>(i + 1);
+
+    // CPU matrix multiplication for verification
+    for (int row = 0; row < HA; ++row) {
+        for (int col = 0; col < WB; ++col) {
+            float sum = 0;
+            for (int i = 0; i < WA; ++i) {
+                sum += h_A[row * WA + i] * h_B[i * WB + col];
+            }
+            h_C_ref[row * WC + col] = sum;
+        }
+    }
+
+    // Print first few input elements
+    std::cout << "Input Matrix A (first 5 elements): ";
+    for (int i = 0; i < 5; ++i) std::cout << h_A[i] << " ";
+    std::cout << std::endl;
+
+    std::cout << "Input Matrix B (first 5 elements): ";
+    for (int i = 0; i < 5; ++i) std::cout << h_B[i] << " ";
+    std::cout << std::endl;
+
+    // Device pointers
+    float *d_A, *d_B, *d_C;
+
+    // Allocate device memory
+    cudaMalloc(&d_A, sizeA);
+    cudaMalloc(&d_B, sizeB);
+    cudaMalloc(&d_C, sizeC);
+
+    // Copy host matrices to device
+    cudaMemcpy(d_A, h_A.data(), sizeA, cudaMemcpyHostToDevice);
+    cudaMemcpy(d_B, h_B.data(), sizeB, cudaMemcpyHostToDevice);
+
+    // Define kernel launch parameters
+    dim3 threadsPerBlock(16, 16); // A common choice for 2D blocks
+    dim3 numBlocks((WC + threadsPerBlock.x - 1) / threadsPerBlock.x,
+                   (HC + threadsPerBlock.y - 1) / threadsPerBlock.y);
+
+    // Launch kernel
+    matrixMul<<<numBlocks, threadsPerBlock>>>(d_C, d_A, d_B, HA, WA, WC);
+
+    // Copy result from device to host
+    cudaMemcpy(h_C.data(), d_C, sizeC, cudaMemcpyDeviceToHost);
+
+    // Verify result
+    bool passed = true;
+    for (int i = 0; i < HC * WC; ++i) {
+        if (abs(h_C[i] - h_C_ref[i]) > 0.001) { // Using a small epsilon for float comparison
+            std::cerr << "Error at index " << i << ": Expected " << h_C_ref[i] << ", Got " << h_C[i] << std::endl;
+            passed = false;
+            break;
+        }
+    }
+
+    if (passed) {
+        std::cout << "Matrix multiplication successful!" << std::endl;
+    } else {
+        std::cerr << "Matrix multiplication failed!" << std::endl;
+    }
+
+    // Print first few output elements
+    std::cout << "Output Matrix C (first 5 elements): ";
+    for (int i = 0; i < 5; ++i) std::cout << h_C[i] << " ";
+    std::cout << std::endl;
+
+    // Free device memory
+    cudaFree(d_A);
+    cudaFree(d_B);
+    cudaFree(d_C);
+
+    return 0;
+}
